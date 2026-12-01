@@ -45,7 +45,33 @@
 
 更新スクリプト、取得ラッパー、更新サービス定義は一緒に配置して `systemctl daemon-reload` を実行する。スクリプトは実行権限を付け、LF改行で配置する。サーバー内のシークレットや取得用DBはコピーしない。
 
-## Gitから本番へ配置
+## 本家の更新を取り込む
+
+取得用の修正は、本家のリリースから `/usr/bin/slackdump` を更新する。DB形式が変わるときは、新版で取得したアーカイブのコピーを現行のViewerで開き、チャンネルとメッセージが読めることを確認する。
+
+Viewerにも本家の変更を取り込むときは、開発用チェックアウトで同期する。`origin` はこのフォーク、`upstream` は本家を指す。新しくクローンしたら一度だけ `git remote add -t master upstream https://github.com/rusq/slackdump` を実行する。
+
+```sh
+git switch master
+git pull --ff-only origin master
+git fetch --no-tags upstream
+git log --oneline HEAD..upstream/master
+```
+
+ログが空なら同期済み。取り込むコミットがある場合は、リポジトリのルートで次を実行する。
+
+```sh
+git switch -c "sync/upstream-$(git rev-parse --short upstream/master)"
+git merge upstream/master
+make test
+python3 -B -m unittest discover -s frontend/deploy/slack-archive/tests
+```
+
+競合があれば解消してマージを完了してからテストする。PRは **Create a merge commit** で取り込むと、本家のコミットが `master` の履歴に残る。同期後は `git diff --stat upstream/master master` でフォーク独自の差分を確認できる。
+
+Viewerの反映時は、検証済みのコミットを本番向けにビルドし、`/usr/local/bin/slackdump-viewer` に配置して `slack-dump-view.service` を再起動する。下記の「確認」に加え、プロキシを使う場合は公開URLからも確認する。プロキシが元のHostを転送する構成では、Viewerの起動引数に `-allow-host <公開ホスト名>` を指定する。
+
+## 運用スクリプトとsystemd設定を本番へ配置
 
 コード用のチェックアウトは `/opt/slackdump` に置き、取得データ・認証情報は従来の場所に保持する。Git管理するのはコードとこの運用設定で、`/srv/slack-dump` 全体をGit管理しない。
 
@@ -89,7 +115,3 @@ python3 -m unittest discover -s frontend/deploy/slack-archive/tests -v
 最終版を本番へ配置し、19:06:51〜19:08:04と19:09:44〜19:11:24（JST）の2回、更新全体がそれぞれ約73秒・100秒で成功した。取得用・閲覧用のメッセージ数はともに351,150件、最新メッセージ時刻も `2026-10-14T23:39:02.921339+09:00` で一致し、ブラウザーでも10月の投稿を確認した。Windowsと本番Linuxで回帰テスト13件が成功した。
 
 閲覧サービス・MCP・日次タイマーの稼働を確認して運用を再開した。再開時点の次回取得予定は10月16日00:22:17（JST）。元スクリプト、サービス定義、停止中に退避した閲覧用DBはサーバーの `/srv/slack-dump/recovery-20261015/` に保持している。
-
-## 更新時の分離
-
-本家からの更新は `/usr/bin/slackdump` に取り込み、このディレクトリの設定は維持する。フォークのviewerを更新するときは新しいビルドを `/usr/local/bin/slackdump-viewer` に配置し、閲覧用サービスを再起動する。systemdの設定とサーバー固有のスクリプトは `frontend/deploy/slack-archive/` に閉じているため、本家のコマンド実装に変更を加えない。
