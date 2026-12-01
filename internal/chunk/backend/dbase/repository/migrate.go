@@ -39,6 +39,15 @@ func Migrate(ctx context.Context, db *sql.DB, verbose bool) error {
 	} else {
 		goose.SetLogger(log.Default())
 	}
+	// Only the two migrations after the common schema shipped independently.
+	const commonVersion = 20260328043948
+	const viewerIndexVersion = 20260927000000
+	if err := goose.UpToContext(ctx, db, "migrations", commonVersion); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	if err := goose.UpToContext(ctx, db, "migrations", viewerIndexVersion, goose.WithAllowMissing()); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	if err := goose.UpContext(ctx, db, "migrations"); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}

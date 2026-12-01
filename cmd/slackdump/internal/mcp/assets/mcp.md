@@ -165,8 +165,11 @@ it with `-listen HOST:PORT`.
 - **`path`** _(string, required)_ — Filesystem path to the archive file or
   directory.
 
-Closes the currently open archive (if any) and opens the one at `path`.  Only
-one source may be open at a time.
+Opens the archive at `path`, waits for active reads to finish, then closes the
+previous archive (if any) and makes the new one active. If opening fails or the
+wait is canceled, the previous archive remains active. Reads waiting behind a
+replacement can also be canceled. The server closes the active archive when it
+shuts down.
 
 #### `get_channel`
 
@@ -264,7 +267,9 @@ load_source(path="/path/to/another/archive.db")
 ```
 
 `load_source` also works when the server was started with an initial archive —
-it closes the current one and opens the new one.
+it opens the new archive and waits for active reads before replacing the
+current one. If opening fails or the wait is canceled, the current archive
+remains active.
 
 ## Integrating with Claude Desktop
 

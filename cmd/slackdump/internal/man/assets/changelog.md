@@ -1,5 +1,91 @@
 # What's New?
 
+## Unreleased
+
+### New Features
+
+- **Keep your presence active**: `slackdump tools lookalive` keeps your Slack
+  presence green while it runs, by sending the same activity signals as the
+  Slack client over its websocket connection.
+
+### Bug Fixes
+
+- `slackdump resume -refresh -member-only` now skips newly discovered public
+  channels that the current user has not joined (#758). Channels already in
+  the resume list are still processed.
+- Fixed MCP archive switching so `load_source` waits for active reads before
+  closing the previous archive (#753). Failed opens or canceled waits leave
+  the previous archive active, queued reads can be canceled, and the server
+  closes the active archive at shutdown.
+- Fix slow database deduplication on large channels (#750), including cleanup
+  after `resume -dedupe`. Existing archives automatically build a message index
+  on first open after upgrading; this can take extra time and disk space.
+  `slackdump tools dedupe` preview opens the archive read-only and does not
+  build the index; on an archive without it, preview prints a note suggesting
+  to open the archive once with a command such as `slackdump view` first.
+
+## v4.5.0
+
+### New Features
+
+- **More flexible database deduplication**: `slackdump tools dedupe` now
+  supports `-mode message-key`, which collapses messages by channel and
+  timestamp. This is useful after merging exports where Slack regenerated
+  volatile JSON fields. It remains opt-in: it keeps the latest row and can
+  discard older edited or reaction variants with the same timestamp.
+
+- **Codex MCP project scaffolding**: `slackdump mcp -new codex <directory>`
+  creates a project-scoped `.codex/config.toml` and bundled Slackdump skills.
+  The Copilot scaffold and documentation now use VS Code's `.mcp.json` and
+  `mcpServers` configuration format.
+
+- **Viewer landing preference**: the live viewer now offers a Settings control
+  to open conversations at the oldest message (the default) or the latest
+  message, plus a one-time **Jump to latest** action. The preference is stored
+  in browser local storage and never changes the archive or static HTML output.
+
+### Security and Upgrade Notes
+
+The security fixes in this release were informed by a security report compiled
+by Cornelius Roemer. We thank Cornelius for the analysis that served as the
+basis for this work.
+
+- **Viewer host protection**: `slackdump view` now accepts only localhost,
+  loopback hosts, and the host named by `-listen` by default. If you expose the
+  viewer through a LAN address or reverse proxy, repeat
+  `-allow-host <hostname-or-ip>` for each expected Host header.
+
+- **Safer viewer and static HTML output**: viewer responses use security
+  headers, archived Canvas markup is sanitized and sandboxed, and static
+  Canvas attachments are written as sanitized documents.
+
+- **Fail-closed self-update verification**: `slackdump tools update` now
+  requires one valid, unambiguous SHA-256 entry in `checksums.txt` before it
+  extracts a downloaded release asset. Release publishers must include that
+  file and an entry for every installable asset.
+
+- **Export credential warning**: when `-export-token` is used, Slackdump now
+  warns that the token is embedded in file URLs; sharing that export also shares
+  the credential's access. Download error messages also redact URL credentials.
+
+- **Go 1.26 is now required** to build Slackdump from source.
+
+### Bug Fixes
+
+- Fixed a conversation pipeline shutdown deadlock and ensured cancellation
+  stops queued channel and thread work cleanly.
+- Fixed channel timelines so they retain empty thread parents and show the
+  refreshed parent after a direct thread resume.
+- `slackdump tools dedupe` now uses index-friendly predicates for non-null
+  keys, preventing very slow preview runs on archives with many duplicate
+  channel-user rows.
+- Archiving with `-channel-users` now treats Slack's `user_not_found` response
+  as non-fatal and stores de-duplicated channel membership lists.
+- Export, conversion, and merge workflows now skip Slack `tombstone`,
+  `hidden_by_limit`, and `external` file records instead of failing.
+- Updated the Slack Edge bootstrap endpoint to `client.init`, improving
+  compatibility with current Slack responses.
+
 ## v4.4.0
 
 ### New Features

@@ -16,6 +16,11 @@ The viewer does not edit archived messages. Writable SQLite archives can store
 channel aliases and may receive schema migrations when opened; other archive
 formats remain read-only.
 
+By default the viewer accepts only localhost, loopback addresses, and the
+specific host named by `-listen`. To expose it through a LAN address or a
+reverse proxy, explicitly repeat `-allow-host <hostname-or-ip>` for each Host
+header that should be accepted. Do not use an unrestricted wildcard host.
+
 ## Usage
 
 ```bash

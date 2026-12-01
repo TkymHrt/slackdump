@@ -34,6 +34,24 @@ steps:
    slackdump convert -format <your-format> slackdump_20241231_150405
    ```
 
+### Discovering new channels.
+
+Use `-refresh` to discover additional channels while resuming an existing
+archive. Add `-member-only` to skip newly discovered public channels that you
+have not joined:
+
+```plaintext
+slackdump resume -refresh -member-only <archive>
+```
+
+The membership filter applies to newly discovered channels. Channels already
+in the resume list are still processed, even if you are no longer a member.
+
+Exclusions still apply with `-refresh`.  If they remove every channel from the
+resume list, `-refresh` continues with the discovered channels minus the
+excluded ones; without `-refresh`, Slackdump stops with a "nothing to do"
+error.
+
 ### Deduplicating resume overlap.
 
 Resume uses a lookback window to avoid missing edits, replies, and other
@@ -45,8 +63,10 @@ channels, channel users, files, and now-empty chunks after a successful resume:
 slackdump resume -dedupe slackdump_20241231_150405
 ```
 
-Deduplication runs only after resume finishes successfully. To preview or run
-the same cleanup manually later, use `slackdump tools dedupe`.
+Deduplication runs only after resume finishes successfully. If it stops partway
+through a large archive, run `slackdump tools dedupe -execute <archive>` to
+continue from the last committed batch. Starting another backup can invalidate
+that checkpoint. To preview the remaining work, use `slackdump tools dedupe`.
 
 ### Skipping complete threads.
 

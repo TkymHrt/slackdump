@@ -26,7 +26,7 @@ func testApp(t *testing.T, src *aliasSourceStub) *Viewer {
 func getApp(t *testing.T, v *Viewer, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	v.srv.Handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+	v.srv.Handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil))
 	return rr
 }
 
@@ -233,7 +233,7 @@ func TestViewer_apiAlias(t *testing.T) {
 		{`{"alias":""}`, http.StatusOK, ""},
 	} {
 		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPut, "/api/channels/C1/alias", strings.NewReader(tc.body))
+		req := httptest.NewRequest(http.MethodPut, "http://localhost/api/channels/C1/alias", strings.NewReader(tc.body))
 		v.srv.Handler.ServeHTTP(rr, req)
 		if rr.Code != tc.wantStatus {
 			t.Fatalf("alias update status=%d body=%s", rr.Code, rr.Body.String())
@@ -256,7 +256,7 @@ func TestViewer_appHandler(t *testing.T) {
 	if rr := getApp(t, v, "/archives/unknown"); rr.Code != http.StatusNotFound {
 		t.Fatalf("unknown channel status = %d", rr.Code)
 	}
-	hx := httptest.NewRequest(http.MethodGet, "/archives/C1/canvas", nil)
+	hx := httptest.NewRequest(http.MethodGet, "http://localhost/archives/C1/canvas", nil)
 	hx.Header.Set("HX-Request", "true")
 	hxResponse := httptest.NewRecorder()
 	v.srv.Handler.ServeHTTP(hxResponse, hx)

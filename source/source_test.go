@@ -25,34 +25,11 @@ import (
 	"testing/fstest"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/rusq/slackdump/v4/internal/testutil"
 )
 
 var fixturesDir = filepath.Join("..", "internal", "fixtures", "assets")
-
-func copyDatabaseFixture(t *testing.T, path string) string {
-	t.Helper()
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := path
-	if info.IsDir() {
-		input = filepath.Join(path, DefaultDBFile)
-	}
-	data, err := os.ReadFile(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	output := filepath.Join(dir, filepath.Base(input))
-	if err := os.WriteFile(output, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if info.IsDir() {
-		return dir
-	}
-	return output
-}
 
 func TestLoad(t *testing.T) {
 	type args struct {
@@ -103,13 +80,13 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			"database directory",
-			args{t.Context(), filepath.Join(fixturesDir, "source_database")},
+			args{t.Context(), testutil.PrepareTestDirectory(t, os.DirFS(filepath.Join(fixturesDir, "source_database")))},
 			&RWDatabase{},
 			false,
 		},
 		{
 			"database file",
-			args{t.Context(), filepath.Join(fixturesDir, "source_database.db")},
+			args{t.Context(), copyDatabaseFixture(t)},
 			&RWDatabase{},
 			false,
 		},
@@ -122,11 +99,10 @@ func TestLoad(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := tt.args.src
-			if tt.name == "database directory" || tt.name == "database file" {
-				path = copyDatabaseFixture(t, path)
+			got, err := Load(tt.args.ctx, tt.args.src)
+			if got != nil {
+				defer got.Close()
 			}
-			got, err := Load(tt.args.ctx, path)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Load() error = %v, wantErr %v (file: %q)", err, tt.wantErr, tt.args.src)
 				return
@@ -135,9 +111,6 @@ func TestLoad(t *testing.T) {
 			gotT := reflect.TypeOf(got)
 			if wantT != gotT {
 				t.Errorf("Load() = %v, want %v", gotT, wantT)
-			}
-			if got != nil {
-				defer got.Close()
 			}
 		})
 	}
