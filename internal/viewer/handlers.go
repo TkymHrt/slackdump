@@ -226,22 +226,32 @@ func (v *Viewer) postRedirectHandler(w http.ResponseWriter, r *http.Request, id 
 	ts := r.PathValue("ts")
 	if ts == "" || isInvalid(ts) {
 		lg.Error("invalid ts", "ts", ts)
-		http.Redirect(w, r, "/"+id, http.StatusSeeOther)
+		http.Redirect(w, r, v.rts.Channel(id), http.StatusSeeOther)
 		return
 	}
 	if strings.HasPrefix(ts, "p") {
+		msgTS := structures.ThreadIDtoTS(ts)
+		if msgTS == "" {
+			lg.Error("invalid message id", "ts", ts)
+			http.Redirect(w, r, v.rts.Channel(id), http.StatusSeeOther)
+			return
+		}
 		values := r.URL.Query()
 		if vts := values.Get("thread_ts"); vts != "" {
+			if !structures.IsValidSlackTS(vts) {
+				lg.Error("invalid thread_ts", "thread_ts", vts)
+				http.Redirect(w, r, v.rts.Channel(id), http.StatusSeeOther)
+				return
+			}
 			// in this case the initial p value refers to a message within the thread
 			// https://ora600.slack.com/archives/CHY5HUESG/p1738580940349469?thread_ts=1737716342.919259&cid=CHY5HUESG
 			lg.Debug("redirecting to thread message", "ts", vts)
-			http.Redirect(w, r, v.rts.ThreadMessage(id, vts, structures.ThreadIDtoTS(ts)), http.StatusSeeOther)
+			http.Redirect(w, r, v.rts.ThreadMessage(id, vts, msgTS), http.StatusSeeOther)
 		} else {
 			// p refers to a message within the channel.
 			// https: //ora600.slack.com/archives/DHMAB25DY/p1710063528879959
 			lg.Debug("redirecting to channel message", "ts", ts)
-			ts = structures.ThreadIDtoTS(ts)
-			http.Redirect(w, r, v.rts.ChannelMessage(id, ts), http.StatusSeeOther)
+			http.Redirect(w, r, v.rts.ChannelMessage(id, msgTS), http.StatusSeeOther)
 		}
 		return
 	}
@@ -272,7 +282,7 @@ func (v *Viewer) threadHandler(w http.ResponseWriter, r *http.Request, id string
 
 func (v *Viewer) userHandler(w http.ResponseWriter, r *http.Request) {
 	uid := r.PathValue("user_id")
-	if uid == "" {
+	if uid == "" || isInvalid(uid) {
 		http.NotFound(w, r)
 		return
 	}
@@ -519,7 +529,7 @@ func (v *Viewer) fileHandler(w http.ResponseWriter, r *http.Request) {
 		filename = r.PathValue("filename")
 		ctx      = r.Context()
 	)
-	if id == "" || filename == "" || isInvalid(filename) || isInvalid(id) {
+	if id == "" || filename == "" || isInvalidFilename(filename) || isInvalid(id) {
 		http.NotFound(w, r)
 		return
 	}
@@ -547,7 +557,7 @@ func (v *Viewer) aliasHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chanID := r.PathValue("id")
-	if chanID == "" {
+	if chanID == "" || isInvalid(chanID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -585,7 +595,7 @@ func (v *Viewer) aliasPutHandler(w http.ResponseWriter, r *http.Request) {
 	lg.Debug("aliasPutHandler")
 
 	chanID := r.PathValue("id")
-	if chanID == "" {
+	if chanID == "" || isInvalid(chanID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -642,7 +652,7 @@ func (v *Viewer) aliasDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	lg := v.lg.With("in", "aliasDeleteHandler")
 	lg.Debug("aliasDeleteHandler")
 	chanID := r.PathValue("id")
-	if chanID == "" {
+	if chanID == "" || isInvalid(chanID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -773,7 +783,7 @@ func validateAlias(raw string) (string, aliasAction, error) {
 func (v *Viewer) newFileHandler(fn func(w http.ResponseWriter, r *http.Request, id string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		if id == "" {
+		if id == "" || isInvalid(id) {
 			http.NotFound(w, r)
 			return
 		}
@@ -788,6 +798,14 @@ func isHXRequest(r *http.Request) bool {
 // isInvalid returns true if the provided path component is not web-safe.
 func isInvalid(pcomp string) bool {
 	return strings.Contains(pcomp, "..") || strings.HasPrefix(pcomp, "~") || strings.Contains(pcomp, "/") || strings.Contains(pcomp, "\\")
+}
+
+// isInvalidFilename reports whether name is not a single, local fs.FS path
+// component. Unlike isInvalid, it allows ".." inside a name
+// ("release..notes.txt") and a leading "~", which are harmless in a filename.
+// Use it only for attachment filenames; IDs and timestamps must use isInvalid.
+func isInvalidFilename(name string) bool {
+	return name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "/\\\x00")
 }
 
 func emptyMessages() iter.Seq2[slack.Message, error] {

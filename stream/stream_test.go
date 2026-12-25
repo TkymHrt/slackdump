@@ -26,12 +26,14 @@ import (
 	"reflect"
 	"runtime/trace"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rusq/chttp/v2"
 	"github.com/rusq/slack"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
+	"golang.org/x/time/rate"
 
 	utls "github.com/refraction-networking/utls"
 
@@ -145,17 +147,19 @@ func TestReplay(t *testing.T) {
 }
 
 func TestStream_channel(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	ms := mock_client.NewMockSlack(ctrl)
-	cs := New(ms, network.NoLimits)
-	gomock.InOrder(
-		ms.EXPECT().GetConversationHistoryContext(gomock.Any(), gomock.Any()).Return(nil, slack.SlackErrorResponse{Err: "fatal_error"}),
-		ms.EXPECT().GetConversationHistoryContext(gomock.Any(), gomock.Any()).Return(&slack.GetConversationHistoryResponse{SlackResponse: slack.SlackResponse{Ok: true}}, nil),
-	)
-	pages := 0
-	err := cs.channel(t.Context(), channelRequest{sl: structures.SlackLink{Channel: "C1"}}, func([]slack.Message, bool) error { pages++; return nil })
-	assert.NoError(t, err)
-	assert.Equal(t, 1, pages)
+	synctest.Test(t, func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		ms := mock_client.NewMockSlack(ctrl)
+		cs := New(ms, network.NoLimits)
+		gomock.InOrder(
+			ms.EXPECT().GetConversationHistoryContext(gomock.Any(), gomock.Any()).Return(nil, slack.SlackErrorResponse{Err: "fatal_error"}),
+			ms.EXPECT().GetConversationHistoryContext(gomock.Any(), gomock.Any()).Return(&slack.GetConversationHistoryResponse{SlackResponse: slack.SlackResponse{Ok: true}}, nil),
+		)
+		pages := 0
+		err := cs.channel(context.Background(), channelRequest{sl: structures.SlackLink{Channel: "C1"}}, func([]slack.Message, bool) error { pages++; return nil })
+		assert.NoError(t, err)
+		assert.Equal(t, 1, pages)
+	})
 }
 
 func TestStream_paginateThread(t *testing.T) {
@@ -182,17 +186,19 @@ func TestStream_paginateThread(t *testing.T) {
 	t.Run("transient Slack API errors retry", func(t *testing.T) {
 		for _, code := range []string{"fatal_error", "internal_error", "service_unavailable"} {
 			t.Run(code, func(t *testing.T) {
-				ctrl := gomock.NewController(t)
-				ms := mock_client.NewMockSlack(ctrl)
-				cs := New(ms, network.NoLimits)
-				gomock.InOrder(
-					ms.EXPECT().GetConversationRepliesContext(gomock.Any(), gomock.Any()).Return(nil, false, "", slack.SlackErrorResponse{Err: code}),
-					ms.EXPECT().GetConversationRepliesContext(gomock.Any(), gomock.Any()).Return([]slack.Message{{}}, false, "", nil),
-				)
-				pages := 0
-				err := cs.paginateThread(t.Context(), spec, func([]slack.Message, bool) (bool, error) { pages++; return true, nil })
-				assert.NoError(t, err)
-				assert.Equal(t, 1, pages)
+				synctest.Test(t, func(t *testing.T) {
+					ctrl := gomock.NewController(t)
+					ms := mock_client.NewMockSlack(ctrl)
+					cs := New(ms, network.NoLimits)
+					gomock.InOrder(
+						ms.EXPECT().GetConversationRepliesContext(gomock.Any(), gomock.Any()).Return(nil, false, "", slack.SlackErrorResponse{Err: code}),
+						ms.EXPECT().GetConversationRepliesContext(gomock.Any(), gomock.Any()).Return([]slack.Message{{}}, false, "", nil),
+					)
+					pages := 0
+					err := cs.paginateThread(context.Background(), spec, func([]slack.Message, bool) (bool, error) { pages++; return true, nil })
+					assert.NoError(t, err)
+					assert.Equal(t, 1, pages)
+				})
 			})
 		}
 	})
@@ -207,28 +213,30 @@ func TestStream_paginateThread(t *testing.T) {
 			{"empty page", nil},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				ctrl := gomock.NewController(t)
-				ms := mock_client.NewMockSlack(ctrl)
-				cs := New(ms, network.NoLimits)
-				var cursors []string
-				calls := 0
-				ms.EXPECT().GetConversationRepliesContext(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *slack.GetConversationRepliesParameters) ([]slack.Message, bool, string, error) {
-					cursors = append(cursors, p.Cursor)
-					calls++
-					switch calls {
-					case 1:
-						return []slack.Message{{}}, true, "C", nil
-					case 2:
-						return nil, false, "", tc.err
-					default:
-						return []slack.Message{{}}, false, "", nil
-					}
-				}).Times(3)
-				pages := 0
-				err := cs.paginateThread(t.Context(), spec, func(_ []slack.Message, _ bool) (bool, error) { pages++; return true, nil })
-				assert.NoError(t, err)
-				assert.Equal(t, []string{"", "C", "C"}, cursors)
-				assert.Equal(t, 2, pages)
+				synctest.Test(t, func(t *testing.T) {
+					ctrl := gomock.NewController(t)
+					ms := mock_client.NewMockSlack(ctrl)
+					cs := New(ms, network.NoLimits)
+					var cursors []string
+					calls := 0
+					ms.EXPECT().GetConversationRepliesContext(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *slack.GetConversationRepliesParameters) ([]slack.Message, bool, string, error) {
+						cursors = append(cursors, p.Cursor)
+						calls++
+						switch calls {
+						case 1:
+							return []slack.Message{{}}, true, "C", nil
+						case 2:
+							return nil, false, "", tc.err
+						default:
+							return []slack.Message{{}}, false, "", nil
+						}
+					}).Times(3)
+					pages := 0
+					err := cs.paginateThread(context.Background(), spec, func(_ []slack.Message, _ bool) (bool, error) { pages++; return true, nil })
+					assert.NoError(t, err)
+					assert.Equal(t, []string{"", "C", "C"}, cursors)
+					assert.Equal(t, 2, pages)
+				})
 			})
 		}
 	})
@@ -811,5 +819,21 @@ func TestStream_UsersBulkWithCustomErr(t *testing.T) {
 			return !structures.IsSlackResponseError(err, "user_not_found")
 		})
 		assert.NoError(t, err)
+	})
+}
+
+func Test_limits(t *testing.T) {
+	l := limits(network.DefLimits)
+	t.Run("dedicated limiters are not shared with channels", func(t *testing.T) {
+		for name, lim := range map[string]*rate.Limiter{"members": l.members, "files": l.files, "canvas": l.canvas} {
+			if assert.NotNil(t, lim, name) {
+				assert.NotSame(t, l.channels, lim, name)
+			}
+		}
+	})
+	t.Run("tier rates", func(t *testing.T) {
+		assert.Equal(t, l.userinfo.Limit(), l.members.Limit(), "members should use Tier 4")
+		assert.Equal(t, l.userinfo.Limit(), l.files.Limit(), "files should use Tier 4")
+		assert.Equal(t, l.channels.Limit(), l.canvas.Limit(), "canvas should use Tier 3")
 	})
 }

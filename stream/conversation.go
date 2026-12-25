@@ -582,6 +582,11 @@ func isNonCriticalErr(e error) (error, bool) {
 	return nil, false
 }
 
+// MembersPageSize is the number of members requested per
+// conversations.members page. 1000 is the maximum Slack allows; the default
+// is 100.
+const MembersPageSize = 1000
+
 func (cs *Stream) procChannelUsers(ctx context.Context, proc processor.ChannelInformer, channelID, threadTS string) ([]string, error) {
 	// Check if users are already cached for this channel.
 	if users := cs.userCache.get(channelID); users != nil {
@@ -594,11 +599,12 @@ func (cs *Stream) procChannelUsers(ctx context.Context, proc processor.ChannelIn
 	for {
 		var u []string
 		var next string
-		if err := network.WithRetry(ctx, cs.limits.channels, cs.limits.tier.Tier4.Retries, func(ctx context.Context) error {
+		if err := network.WithRetry(ctx, cs.limits.members, cs.limits.tier.Tier4.Retries, func(ctx context.Context) error {
 			var err error
 			u, next, err = cs.client.GetUsersInConversationContext(ctx, &slack.GetUsersInConversationParameters{
 				ChannelID: channelID,
 				Cursor:    cursor,
+				Limit:     MembersPageSize,
 			})
 			return err
 		}); err != nil {
