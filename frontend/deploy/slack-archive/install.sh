@@ -30,6 +30,7 @@ scripts/slack-dump-resume /usr/local/sbin/slack-dump-resume 0755
 scripts/slack-dump-view-refresh /usr/local/sbin/slack-dump-view-refresh 0755
 systemd/slack-dump-view-refresh.service /etc/systemd/system/slack-dump-view-refresh.service 0644
 systemd/slack-dump-view.service.d/10-fork-viewer.conf /etc/systemd/system/slack-dump-view.service.d/10-fork-viewer.conf 0644
+systemd/slack-dump-view.service.d/20-allow-host.conf /etc/systemd/system/slack-dump-view.service.d/20-allow-host.conf 0644
 systemd/slack-dump-resume.service.d/20-viewer-refresh.conf /etc/systemd/system/slack-dump-resume.service.d/20-viewer-refresh.conf 0644
 systemd/slack-dump-resume.timer.d/10-daily.conf /etc/systemd/system/slack-dump-resume.timer.d/10-daily.conf 0644
 FILES

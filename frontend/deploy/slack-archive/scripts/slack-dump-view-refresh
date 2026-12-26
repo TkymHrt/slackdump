@@ -246,7 +246,8 @@ class Refresh:
                     os.replace(next_path, self.view)
                     sync_directory(self.view.parent)
                     unit('start', VIEWER)
-                    healthy()
+                    # A fresh snapshot may need migrations before HTTP starts.
+                    healthy(timeout=900)
                     self.pending.unlink()
                     self.viewer_pending.unlink()
                     sync_directory(self.view.parent)

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 loader = importlib.machinery.SourceFileLoader(
     'refresh', str(Path(__file__).resolve().parents[1]/'scripts/slack-dump-view-refresh'))
@@ -73,6 +73,7 @@ class RefreshTests(unittest.TestCase):
         self.health.side_effect = [TimeoutError('new snapshot unhealthy'), None]
         with self.assertLogs(refresh.LOG, level='ERROR'), self.assertRaises(TimeoutError):
             self.job.run()
+        self.assertEqual(self.health.call_args_list, [call(timeout=900), call()])
         self.assertEqual(self.rows(self.job.view)[0][0], 'old')
         self.assertEqual(self.rows(self.job.view, 'ALIAS')[0][1], 'viewer alias')
         self.assertFalse(self.job.pending.exists())

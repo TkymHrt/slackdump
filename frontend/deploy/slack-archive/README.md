@@ -12,7 +12,7 @@
 
 `slack-dump-resume.service` が取得を実行する。成功後の `OnSuccess` で `slack-dump-view-refresh.service` がSQLiteのオンラインバックアップを作り、閲覧用DBを更新する。更新スクリプトは Python 3 標準ライブラリだけを使用する。取得ラッパーには `flock`（util-linux）が必要。
 
-取得と更新は `/run/slack-dump-archive.lock` を共有する。取得用DBを開くMCPはメモリへのコピー中だけ停止し、コピー完了直後に再開する。新DBの作成と索引作成は閲覧サービスを動かしたまま行う。取得用DBをSQLiteのメモリ内DBへ直接読み込み、索引作成・検査後に新しいファイルへ書き出す。DB全体の転送はこの2回だけで、閲覧停止中の全量コピーや再検査は行わない。索引作成中のランダムディスク読み込みを避けるためで、OSのキャッシュを暖めるだけでは本番の索引作成は改善しなかった。メモリ内での処理前に、コンテナの総メモリが「DBファイルサイズの2倍＋128MiB」以上か確認し、不足時はサービスを止めずに失敗する。このサーバーは約1.1GBのDBに対して3GiBを割り当てている。DBが成長したらメモリ容量と工程ログの時間を確認する。
+取得と更新は `/run/slack-dump-archive.lock` を共有する。取得用DBを開くMCPはメモリへのコピー中だけ停止し、コピー完了直後に再開する。新DBの作成と索引作成は閲覧サービスを動かしたまま行う。取得用DBをSQLiteのメモリ内DBへ直接読み込み、索引作成・検査後に新しいファイルへ書き出す。DB全体の転送はこの2回だけで、閲覧停止中の全量コピーや再検査は行わない。索引作成中のランダムディスク読み込みを避けるためで、OSのキャッシュを暖めるだけでは本番の索引作成は改善しなかった。メモリ内での処理前に、コンテナの総メモリが「DBファイルサイズの2倍＋128MiB」以上か確認し、不足時はサービスを止めずに失敗する。2026年12月26日に取得用DBが約1.6GiBに達し、メモリを3GiBから6GiBへ増やした。DBが成長したらメモリ容量と工程ログの時間を確認する。
 
 入力の取得用DBに対してマイグレーションや索引作成は行わない。
 
@@ -20,7 +20,7 @@
 
 `refresh-pending` を永続化してから切り替え、起動確認成功後に消す。失敗時は旧版へ戻す。強制終了の場合も `ExecStopPost` の `--recover`、または次回更新の冒頭で復旧する。切り替え前の停止も `viewer-restart-pending` に記録する。復元は退避ファイルへのリンクと置き換えで行い、追加の全量コピー・メモリ内検査を要求しない。閲覧サービスを停止して失敗したDBのWAL等を除去するため、新DBが壊れている場合や消えている場合も復旧できる。復元後の起動確認に失敗した場合はマーカーを残す。共有ロックの下で、強制終了が残した `.refresh-*`・`.recover-*` の作業ディレクトリも回収する。停止したMCPの再開要否は `mcp-restart-pending` に保持し、viewerの復旧成否にかかわらず再開を試す。再開失敗はログとマーカーを残して次回に再試行する。
 
-各工程の開始・終了・経過秒数と、バックアップ中の進捗をjournalへ記録する。SQLite操作は各300秒（SQLは進捗コールバックで中断）、起動確認は実経過300秒、systemctl操作は120秒を上限とする。サービス全体の45分は複数工程の合計用で、単独のロック待ちを45分放置する設定ではない。
+各工程の開始・終了・経過秒数と、バックアップ中の進捗をjournalへ記録する。SQLite操作は各300秒（SQLは進捗コールバックで中断）、systemctl操作は120秒を上限とする。新しい閲覧用DBでは起動時にマイグレーションが走ることがあり、2026年12月26日の初回起動には412秒かかった。このため新DBの起動確認は最大900秒、旧DBへの復旧時は最大300秒待つ。サービス全体の制限は45分。
 
 ## 取得間隔
 
@@ -39,6 +39,7 @@
 | `systemd/slack-dump-resume.timer.d/10-daily.conf` | `/etc/systemd/system/slack-dump-resume.timer.d/10-daily.conf` |
 | `systemd/slack-dump-resume.service.d/20-viewer-refresh.conf` | `/etc/systemd/system/slack-dump-resume.service.d/20-viewer-refresh.conf` |
 | `systemd/slack-dump-view.service.d/10-fork-viewer.conf` | `/etc/systemd/system/slack-dump-view.service.d/10-fork-viewer.conf` |
+| `systemd/slack-dump-view.service.d/20-allow-host.conf` | `/etc/systemd/system/slack-dump-view.service.d/20-allow-host.conf` |
 | `systemd/slack-dump-view-refresh.service` | `/etc/systemd/system/slack-dump-view-refresh.service` |
 
 閲覧用サービスはスナップショット更新時に再起動する。取得用スクリプトから閲覧用サービスを再起動しない。
@@ -73,6 +74,8 @@ Viewerの反映時は、検証済みのコミットを本番向けにビルド�
 
 ## 運用スクリプトとsystemd設定を本番へ配置
 
+配置前にViewerが `-allow-host` に対応していることを確認する。後から読み込まれる `20-allow-host.conf` が起動コマンドを上書きし、プロキシから転送される `slack.nutfes.net` を許可する。旧Viewerへ戻す場合はこの設定も退避して `systemctl daemon-reload` を実行する。
+
 コード用のチェックアウトは `/opt/slackdump` に置き、取得データ・認証情報は従来の場所に保持する。Git管理するのはコードとこの運用設定で、`/srv/slack-dump` 全体をGit管理しない。
 
 初回だけ `git clone https://github.com/TkymHrt/slackdump.git /opt/slackdump` を実行する。以後はマージ済みの `master` を取得して配置する。
@@ -92,7 +95,7 @@ systemctl list-timers --all slack-dump-resume.timer --no-pager
 systemctl show slack-dump-resume.service -p ActiveState -p Result -p ExecMainStartTimestamp
 systemctl show slack-dump-view-refresh.service -p ActiveState -p Result -p ExecMainStartTimestamp
 journalctl -u slack-dump-view-refresh.service -n 20 --no-pager
-curl --max-time 20 -fsS -o /dev/null -w 'viewer HTTP %{http_code}\n' http://127.0.0.1:8080/
+curl --max-time 20 -fsS -H 'Host: slack.nutfes.net' -o /dev/null -w 'viewer HTTP %{http_code}\n' http://127.0.0.1:8080/
 curl --max-time 20 -fsS -o /dev/null -w 'API HTTP %{http_code}\n' http://127.0.0.1:8080/api/bootstrap
 ```
 
